@@ -300,6 +300,10 @@ class AtomConfig:
     expert_parallel_size: int = 1
     enable_prefix_caching: bool = False
     online_quant_config: dict | None = None
+    # Per-GPU staging buffer for the colocated CUDA-IPC weight sync, and the
+    # floor for the trainer's bucket with ATOM. It must hold the largest single
+    # tensor: ATOM's runner maps it once per sync and cannot grow it.
+    ipc_staging_mb: int = 2048
     engine_kwargs: dict[str, Any] = field(default_factory=dict)
 
 

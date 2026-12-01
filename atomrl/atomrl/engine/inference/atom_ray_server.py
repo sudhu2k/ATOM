@@ -54,9 +54,11 @@ class ATOMRayServer:
         engine_kwargs: dict[str, Any],
         replica_rank: int,
         base_seed: int | None = None,
+        ipc_staging_mb: int = 2048,
     ) -> None:
         self.model_name = model_name
         self.engine_kwargs = dict(engine_kwargs)
+        self.ipc_staging_bytes = int(ipc_staging_mb) << 20
         self.replica_rank = int(replica_rank)
         self.base_seed = base_seed
         self._seed_warning_emitted = False
@@ -532,7 +534,10 @@ class ATOMRayServer:
             comm_metadata = socket.recv_pyobj()
             socket.send(b"")
             ipc_buffer = rebuild_ipc_handle(comm_metadata, device_id=0)
-            bucket_size = int(ipc_buffer.numel())
+            # ATOM's runner maps the staging buffer once per sync, so it is
+            # sized here for the whole sync: the sender's bucket or the
+            # configured staging size, whichever is larger.
+            bucket_size = max(int(ipc_buffer.numel()), self.ipc_staging_bytes)
             num_gpus = int(
                 self.engine_kwargs.get("tensor_parallel_size", 1) or 1
             ) * int(self.engine_kwargs.get("data_parallel_size", 1) or 1)
@@ -578,8 +583,8 @@ class ATOMRayServer:
                             raise RuntimeError(
                                 f"bucket needs {used_bytes} B but the staging buffer is "
                                 f"{bucket_size} B and ATOM's runner has already mapped it; "
-                                "the sender must size its bucket to the largest tensor "
-                                "(see AtomActorWorker.update_weights_ipc_send)"
+                                "raise policy.generation.atom_cfg.ipc_staging_mb above "
+                                "the largest tensor"
                             )
                         del per_gpu_buffers
                         bucket_size = used_bytes
@@ -995,7 +1000,9 @@ class ATOMReplicaManager:
         *,
         max_concurrency: int = 64,
         base_seed: int | None = None,
+        ipc_staging_mb: int = 2048,
     ) -> None:
+        self.ipc_staging_mb = int(ipc_staging_mb)
         self.actor_wg = actor_wg
         self.model_name = model_name
         self.engine_kwargs = dict(engine_kwargs)
@@ -1108,6 +1115,7 @@ class ATOMReplicaManager:
                 engine_kwargs=engine_kwargs,
                 replica_rank=r,
                 base_seed=self.base_seed,
+                ipc_staging_mb=self.ipc_staging_mb,
             )
             self.servers.append(server)
 

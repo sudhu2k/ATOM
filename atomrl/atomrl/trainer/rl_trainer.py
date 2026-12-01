@@ -813,6 +813,7 @@ class RLTrainer:
             engine_kwargs,
             max_concurrency=max(8, int(vcfg.max_num_seqs)),
             base_seed=(int(seed) if seed is not None else None),
+            ipc_staging_mb=int(getattr(atom_cfg, "ipc_staging_mb", 2048)),
         )
         mgr.create()
         self._ray_rollout_mgr = mgr
@@ -1136,6 +1137,11 @@ class RLTrainer:
 
         vcfg = self.config.policy.generation.vllm_cfg
         bmb = int(vcfg.update_weights_bucket_megabytes)
+        if self._gen_backend == "atom":
+            # ATOM pays a fixed cost per bucket (one call into its runners), and
+            # its receiver allocates ipc_staging_mb anyway, so a bucket that
+            # size costs nothing on the ATOM side.
+            bmb = max(bmb, int(self.config.policy.generation.atom_cfg.ipc_staging_mb))
         use_shm = bool(vcfg.use_shm)
         sleeping = bool(getattr(self._ray_vllm_engine, "enable_sleep", False))
 
